@@ -1,0 +1,154 @@
+# Relampo URL execution v1
+# Relampo URL package key 4ab06f73735937562657bfea6696826f5f3eb6f11a51745a05962ac25a96bd18
+name: Relampo URL run
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        required: true
+        type: string
+      asset:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+      nodes:
+        required: true
+        type: string
+permissions:
+  contents: read
+env:
+  RELAMPO_VERSION: ${{ inputs.version }}
+  RELAMPO_RELEASE_PUBLIC_KEY: EzkyGLTKi1BtSWTwmsikhThnQ1K/k0J5fH6aWnm8MdA=
+  RELAMPO_URL_ID: ${{ inputs.id }}
+  RELAMPO_URL_ASSET: ${{ inputs.asset }}
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      nodes: ${{ steps.matrix.outputs.nodes }}
+    steps:
+      - id: matrix
+        env:
+          NODES: ${{ inputs.nodes }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          nodes = int(os.environ["NODES"])
+          if not 1 <= nodes <= 256:
+              raise ValueError("GitHub Actions supports at most 256 worker nodes per matrix")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write("nodes=" + json.dumps(list(range(1, nodes + 1))) + "\n")
+          PY
+  worker:
+    name: worker-node-${{ matrix.node }}
+    needs: plan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ${{ fromJSON(needs.plan.outputs.nodes) }}
+    steps:
+      - name: Install signed Relampo binaries
+        run: |
+          set -eu
+          case "$RELAMPO_VERSION" in ''|*[!A-Za-z0-9.-]*) echo "Invalid Relampo release version" >&2; exit 1;; esac
+          RELAMPO_URL_BIN="$(mktemp -d)"
+          export RELAMPO_URL_BIN
+          release="https://dl.relampo.com/relampo/v$RELAMPO_VERSION"
+          key="${RELAMPO_RELEASE_PUBLIC_KEY:-EzkyGLTKi1BtSWTwmsikhThnQ1K/k0J5fH6aWnm8MdA=}"
+          test -n "$key" || { echo "Set RELAMPO_RELEASE_PUBLIC_KEY to the trusted signing key" >&2; exit 1; }
+          { printf '\060\052\060\005\006\003\053\145\160\003\041\000'; printf '%s' "$key" | base64 -d; } > "$RELAMPO_URL_BIN/key.der"
+          curl -fsSL --max-filesize 1048576 "$release/checksums.txt" -o "$RELAMPO_URL_BIN/checksums.txt"
+          curl -fsSL --max-filesize 1024 "$release/checksums.txt.sig" -o "$RELAMPO_URL_BIN/checksums.txt.sig"
+          openssl pkeyutl -verify -pubin -keyform DER -inkey "$RELAMPO_URL_BIN/key.der" -rawin -in "$RELAMPO_URL_BIN/checksums.txt" -sigfile "$RELAMPO_URL_BIN/checksums.txt.sig"
+          for binary in relampo relampo-worker; do
+            archive="${binary}_${RELAMPO_VERSION}_linux_amd64.tar.gz"
+            curl -fsSL --max-filesize 134217728 "$release/$archive" -o "$RELAMPO_URL_BIN/$archive"
+            expected="$(awk -v f="$archive" '$2 == f || $2 == "*" f {print $1}' "$RELAMPO_URL_BIN/checksums.txt")"
+            [ -n "$expected" ] && [ "$(sha256sum "$RELAMPO_URL_BIN/$archive" | cut -d' ' -f1)" = "$expected" ] || exit 1
+            tar -xzf "$RELAMPO_URL_BIN/$archive" -C "$RELAMPO_URL_BIN" "$binary"
+          done
+          export PATH="$RELAMPO_URL_BIN:$PATH"
+          if [ -n "${GITHUB_ENV:-}" ]; then
+            printf 'RELAMPO_URL_BIN=%s\n' "$RELAMPO_URL_BIN" >> "$GITHUB_ENV"
+            printf '%s\n' "$RELAMPO_URL_BIN" >> "$GITHUB_PATH"
+          fi
+      - name: Execute the authorized URL scenario
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELAMPO_URL_PACKAGE_KEY: ${{ secrets.RELAMPO_URL_KEY_4AB06F73735937562657 }}
+          RELAMPO_NODE: ${{ matrix.node }}
+          RELAMPO_MULTI_SCENARIO_ENABLED: ${{ vars.RELAMPO_MULTI_SCENARIO_ENABLED }}
+        run: |
+          "$RELAMPO_URL_BIN/relampo" internal-distributed-url-job --id "$RELAMPO_URL_ID" --asset "$RELAMPO_URL_ASSET" --node "$RELAMPO_NODE"
+      - name: Upload worker evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: url-results-node-${{ matrix.node }}
+          path: results/
+          retention-days: 7
+  reports:
+    needs: worker
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Install signed Relampo binaries
+        run: |
+          set -eu
+          case "$RELAMPO_VERSION" in ''|*[!A-Za-z0-9.-]*) echo "Invalid Relampo release version" >&2; exit 1;; esac
+          RELAMPO_URL_BIN="$(mktemp -d)"
+          export RELAMPO_URL_BIN
+          release="https://dl.relampo.com/relampo/v$RELAMPO_VERSION"
+          key="${RELAMPO_RELEASE_PUBLIC_KEY:-EzkyGLTKi1BtSWTwmsikhThnQ1K/k0J5fH6aWnm8MdA=}"
+          test -n "$key" || { echo "Set RELAMPO_RELEASE_PUBLIC_KEY to the trusted signing key" >&2; exit 1; }
+          { printf '\060\052\060\005\006\003\053\145\160\003\041\000'; printf '%s' "$key" | base64 -d; } > "$RELAMPO_URL_BIN/key.der"
+          curl -fsSL --max-filesize 1048576 "$release/checksums.txt" -o "$RELAMPO_URL_BIN/checksums.txt"
+          curl -fsSL --max-filesize 1024 "$release/checksums.txt.sig" -o "$RELAMPO_URL_BIN/checksums.txt.sig"
+          openssl pkeyutl -verify -pubin -keyform DER -inkey "$RELAMPO_URL_BIN/key.der" -rawin -in "$RELAMPO_URL_BIN/checksums.txt" -sigfile "$RELAMPO_URL_BIN/checksums.txt.sig"
+          for binary in relampo relampo-worker; do
+            archive="${binary}_${RELAMPO_VERSION}_linux_amd64.tar.gz"
+            curl -fsSL --max-filesize 134217728 "$release/$archive" -o "$RELAMPO_URL_BIN/$archive"
+            expected="$(awk -v f="$archive" '$2 == f || $2 == "*" f {print $1}' "$RELAMPO_URL_BIN/checksums.txt")"
+            [ -n "$expected" ] && [ "$(sha256sum "$RELAMPO_URL_BIN/$archive" | cut -d' ' -f1)" = "$expected" ] || exit 1
+            tar -xzf "$RELAMPO_URL_BIN/$archive" -C "$RELAMPO_URL_BIN" "$binary"
+          done
+          export PATH="$RELAMPO_URL_BIN:$PATH"
+          if [ -n "${GITHUB_ENV:-}" ]; then
+            printf 'RELAMPO_URL_BIN=%s\n' "$RELAMPO_URL_BIN" >> "$GITHUB_ENV"
+            printf '%s\n' "$RELAMPO_URL_BIN" >> "$GITHUB_PATH"
+          fi
+      - name: Collect available worker evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'url-results-node-*' --dir evidence
+      - name: Generate distributed reports
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELAMPO_URL_PACKAGE_KEY: ${{ secrets.RELAMPO_URL_KEY_4AB06F73735937562657 }}
+        run: |
+          "$RELAMPO_URL_BIN/relampo" internal-distributed-url-job --id "$RELAMPO_URL_ID" --asset "$RELAMPO_URL_ASSET" --reports evidence
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: relampo-reports
+          path: cloud-reports/
+          retention-days: 7
+      - name: Remove the encrypted execution package
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$RELAMPO_URL_ID" =~ ^[0-9A-F]{32}$ ]] || exit 1
+          tag="relampo-url-package-${RELAMPO_URL_ID,,}"
+          if [[ "$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" == true ]]; then
+            gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes
+          fi
