@@ -1,5 +1,5 @@
-# Relampo URL execution v1
-# Relampo URL package key 3c2a52c9ca02222b73ebc2b2136dcef0d5ff5b4613603d6c947ea2858eebaf6c
+# Relampo URL execution v2
+# Relampo URL package key f301c004de5c2e4e7ca71b5e253de5428442235fb0adaf1edd8d1e878076bb06
 name: Relampo URL run
 on:
   workflow_dispatch:
@@ -45,6 +45,7 @@ jobs:
     name: worker-node-${{ matrix.node }}
     needs: plan
     runs-on: ubuntu-latest
+    environment: relampo-url-run
     permissions:
       contents: write
     strategy:
@@ -53,16 +54,11 @@ jobs:
         node: ${{ fromJSON(needs.plan.outputs.nodes) }}
     steps:
       - name: Install signed Relampo binaries
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
           case "$RELAMPO_VERSION" in ''|*[!A-Za-z0-9.-]*) echo "Invalid Relampo release version" >&2; exit 1;; esac
           RELAMPO_URL_BIN="$(mktemp -d)"
           export RELAMPO_URL_BIN
-          curl() {
-            gh release download relampo-url-smoke-bin-7jo1gy --repo "$GITHUB_REPOSITORY" --pattern "${4##*/}" --output "$6"
-          }
           release="https://dl.relampo.com/relampo/v$RELAMPO_VERSION"
           key="${RELAMPO_RELEASE_PUBLIC_KEY:-EzkyGLTKi1BtSWTwmsikhThnQ1K/k0J5fH6aWnm8MdA=}"
           test -n "$key" || { echo "Set RELAMPO_RELEASE_PUBLIC_KEY to the trusted signing key" >&2; exit 1; }
@@ -85,20 +81,10 @@ jobs:
       - name: Execute the authorized URL scenario
         env:
           GH_TOKEN: ${{ github.token }}
-          RELAMPO_URL_PACKAGE_KEY: ${{ secrets.RELAMPO_URL_KEY_3C2A52C9CA02222B73EB }}
+          RELAMPO_URL_PACKAGE_KEY: ${{ secrets.RELAMPO_URL_KEY_F301C004DE5C2E4E7CA7 }}
           RELAMPO_NODE: ${{ matrix.node }}
           RELAMPO_MULTI_SCENARIO_ENABLED: ${{ vars.RELAMPO_MULTI_SCENARIO_ENABLED }}
         run: |
-          fixture_http_dir="$(mktemp -d)"
-          printf 'ok\n' > "$fixture_http_dir/health"
-          python3 -m http.server 8876 --bind 127.0.0.1 --directory "$fixture_http_dir" > "$fixture_http_dir/server.log" 2>&1 &
-          fixture_http_pid=$!
-          trap 'kill "$fixture_http_pid" 2>/dev/null || true' EXIT
-          for _ in {1..20}; do
-            if command curl -fsS http://127.0.0.1:8876/health >/dev/null 2>&1; then break; fi
-            sleep 0.2
-          done
-          command curl -fsS http://127.0.0.1:8876/health >/dev/null
           "$RELAMPO_URL_BIN/relampo" internal-distributed-url-job --id "$RELAMPO_URL_ID" --asset "$RELAMPO_URL_ASSET" --node "$RELAMPO_NODE"
       - name: Upload worker evidence
         if: always()
@@ -111,21 +97,17 @@ jobs:
     needs: worker
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    environment: relampo-url-run
     permissions:
       actions: read
       contents: write
     steps:
       - name: Install signed Relampo binaries
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
           case "$RELAMPO_VERSION" in ''|*[!A-Za-z0-9.-]*) echo "Invalid Relampo release version" >&2; exit 1;; esac
           RELAMPO_URL_BIN="$(mktemp -d)"
           export RELAMPO_URL_BIN
-          curl() {
-            gh release download relampo-url-smoke-bin-7jo1gy --repo "$GITHUB_REPOSITORY" --pattern "${4##*/}" --output "$6"
-          }
           release="https://dl.relampo.com/relampo/v$RELAMPO_VERSION"
           key="${RELAMPO_RELEASE_PUBLIC_KEY:-EzkyGLTKi1BtSWTwmsikhThnQ1K/k0J5fH6aWnm8MdA=}"
           test -n "$key" || { echo "Set RELAMPO_RELEASE_PUBLIC_KEY to the trusted signing key" >&2; exit 1; }
@@ -152,7 +134,7 @@ jobs:
       - name: Generate distributed reports
         env:
           GH_TOKEN: ${{ github.token }}
-          RELAMPO_URL_PACKAGE_KEY: ${{ secrets.RELAMPO_URL_KEY_3C2A52C9CA02222B73EB }}
+          RELAMPO_URL_PACKAGE_KEY: ${{ secrets.RELAMPO_URL_KEY_F301C004DE5C2E4E7CA7 }}
         run: |
           "$RELAMPO_URL_BIN/relampo" internal-distributed-url-job --id "$RELAMPO_URL_ID" --asset "$RELAMPO_URL_ASSET" --reports evidence
       - name: Upload reports

@@ -4,11 +4,13 @@ on:
   workflow_run:
     workflows: [Relampo URL run]
     types: [completed]
+  schedule:
+    - cron: '17 3 * * *'
 permissions:
   contents: write
 jobs:
   cleanup:
-    if: github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.path == '.github/workflows/relampo-url-run.yml'
+    if: github.event_name == 'schedule' || (github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.path == '.github/workflows/relampo-url-run.yml')
     runs-on: ubuntu-latest
     steps:
       - name: Remove the completed run's encrypted package
@@ -16,9 +18,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELAMPO_WORKFLOW_RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
-          [[ "$RELAMPO_WORKFLOW_RUN_ID" =~ ^[1-9][0-9]*$ ]] || exit 1
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            cutoff="$(date -u -d '2 days ago' +'%Y-%m-%dT%H:%M:%SZ')"
+            match=".created_at < \"$cutoff\""
+          else
+            [[ "$RELAMPO_WORKFLOW_RUN_ID" =~ ^[1-9][0-9]*$ ]] || exit 1
+            match=".body == \"Relampo URL run $RELAMPO_WORKFLOW_RUN_ID\""
+          fi
           releases="repos/$GITHUB_REPOSITORY/releases"
-          candidates="$(gh api "$releases?per_page=100" --paginate --jq ".[] | select(.draft and (.tag_name | test(\"^relampo-url-package-[0-9a-f]{32}$\")) and .body == \"Relampo URL run $RELAMPO_WORKFLOW_RUN_ID\") | .id")"
+          candidates="$(gh api "$releases?per_page=100" --paginate --jq ".[] | select(.draft and (.tag_name | test(\"^relampo-url-package-[0-9a-f]{32}$\")) and ($match)) | .id")"
           for release_id in $candidates; do
             [[ "$release_id" =~ ^[1-9][0-9]*$ ]] || exit 1
             gh api "$releases/$release_id" --method DELETE
