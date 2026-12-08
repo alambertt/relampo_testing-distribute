@@ -53,11 +53,16 @@ jobs:
         node: ${{ fromJSON(needs.plan.outputs.nodes) }}
     steps:
       - name: Install signed Relampo binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
           case "$RELAMPO_VERSION" in ''|*[!A-Za-z0-9.-]*) echo "Invalid Relampo release version" >&2; exit 1;; esac
           RELAMPO_URL_BIN="$(mktemp -d)"
           export RELAMPO_URL_BIN
+          curl() {
+            gh release download relampo-url-smoke-bin-7jo1gy --repo "$GITHUB_REPOSITORY" --pattern "${4##*/}" --output "$6"
+          }
           release="https://dl.relampo.com/relampo/v$RELAMPO_VERSION"
           key="${RELAMPO_RELEASE_PUBLIC_KEY:-EzkyGLTKi1BtSWTwmsikhThnQ1K/k0J5fH6aWnm8MdA=}"
           test -n "$key" || { echo "Set RELAMPO_RELEASE_PUBLIC_KEY to the trusted signing key" >&2; exit 1; }
@@ -84,6 +89,16 @@ jobs:
           RELAMPO_NODE: ${{ matrix.node }}
           RELAMPO_MULTI_SCENARIO_ENABLED: ${{ vars.RELAMPO_MULTI_SCENARIO_ENABLED }}
         run: |
+          fixture_http_dir="$(mktemp -d)"
+          printf 'ok\n' > "$fixture_http_dir/health"
+          python3 -m http.server 8876 --bind 127.0.0.1 --directory "$fixture_http_dir" > "$fixture_http_dir/server.log" 2>&1 &
+          fixture_http_pid=$!
+          trap 'kill "$fixture_http_pid" 2>/dev/null || true' EXIT
+          for _ in {1..20}; do
+            if command curl -fsS http://127.0.0.1:8876/health >/dev/null 2>&1; then break; fi
+            sleep 0.2
+          done
+          command curl -fsS http://127.0.0.1:8876/health >/dev/null
           "$RELAMPO_URL_BIN/relampo" internal-distributed-url-job --id "$RELAMPO_URL_ID" --asset "$RELAMPO_URL_ASSET" --node "$RELAMPO_NODE"
       - name: Upload worker evidence
         if: always()
@@ -101,11 +116,16 @@ jobs:
       contents: write
     steps:
       - name: Install signed Relampo binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
           case "$RELAMPO_VERSION" in ''|*[!A-Za-z0-9.-]*) echo "Invalid Relampo release version" >&2; exit 1;; esac
           RELAMPO_URL_BIN="$(mktemp -d)"
           export RELAMPO_URL_BIN
+          curl() {
+            gh release download relampo-url-smoke-bin-7jo1gy --repo "$GITHUB_REPOSITORY" --pattern "${4##*/}" --output "$6"
+          }
           release="https://dl.relampo.com/relampo/v$RELAMPO_VERSION"
           key="${RELAMPO_RELEASE_PUBLIC_KEY:-EzkyGLTKi1BtSWTwmsikhThnQ1K/k0J5fH6aWnm8MdA=}"
           test -n "$key" || { echo "Set RELAMPO_RELEASE_PUBLIC_KEY to the trusted signing key" >&2; exit 1; }
