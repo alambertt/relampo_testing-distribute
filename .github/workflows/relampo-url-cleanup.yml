@@ -1,0 +1,25 @@
+# Relampo URL package cleanup v1
+name: Relampo URL package cleanup
+on:
+  workflow_run:
+    workflows: [Relampo URL run]
+    types: [completed]
+permissions:
+  contents: write
+jobs:
+  cleanup:
+    if: github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.path == '.github/workflows/relampo-url-run.yml'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Remove the completed run's encrypted package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELAMPO_WORKFLOW_RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          [[ "$RELAMPO_WORKFLOW_RUN_ID" =~ ^[1-9][0-9]*$ ]] || exit 1
+          releases="repos/$GITHUB_REPOSITORY/releases"
+          candidates="$(gh api "$releases?per_page=100" --paginate --jq ".[] | select(.draft and (.tag_name | test(\"^relampo-url-package-[0-9a-f]{32}$\")) and .body == \"Relampo URL run $RELAMPO_WORKFLOW_RUN_ID\") | .id")"
+          for release_id in $candidates; do
+            [[ "$release_id" =~ ^[1-9][0-9]*$ ]] || exit 1
+            gh api "$releases/$release_id" --method DELETE
+          done
