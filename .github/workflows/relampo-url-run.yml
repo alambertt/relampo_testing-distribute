@@ -1,5 +1,5 @@
 # Relampo URL execution v2
-# Relampo URL package key f301c004de5c2e4e7ca71b5e253de5428442235fb0adaf1edd8d1e878076bb06
+# Relampo URL package key a5f2a8045df96fab97a4f6d3b0c3dfa94469b55989decdcbf5325daa4901bd54
 name: Relampo URL run
 on:
   workflow_dispatch:
@@ -81,7 +81,7 @@ jobs:
       - name: Execute the authorized URL scenario
         env:
           GH_TOKEN: ${{ github.token }}
-          RELAMPO_URL_PACKAGE_KEY: ${{ secrets.RELAMPO_URL_KEY_F301C004DE5C2E4E7CA7 }}
+          RELAMPO_URL_PACKAGE_KEY: ${{ secrets.RELAMPO_URL_KEY_A5F2A8045DF96FAB97A4 }}
           RELAMPO_NODE: ${{ matrix.node }}
           RELAMPO_MULTI_SCENARIO_ENABLED: ${{ vars.RELAMPO_MULTI_SCENARIO_ENABLED }}
         run: |
@@ -134,7 +134,7 @@ jobs:
       - name: Generate distributed reports
         env:
           GH_TOKEN: ${{ github.token }}
-          RELAMPO_URL_PACKAGE_KEY: ${{ secrets.RELAMPO_URL_KEY_F301C004DE5C2E4E7CA7 }}
+          RELAMPO_URL_PACKAGE_KEY: ${{ secrets.RELAMPO_URL_KEY_A5F2A8045DF96FAB97A4 }}
         run: |
           "$RELAMPO_URL_BIN/relampo" internal-distributed-url-job --id "$RELAMPO_URL_ID" --asset "$RELAMPO_URL_ASSET" --reports evidence
       - name: Upload reports
